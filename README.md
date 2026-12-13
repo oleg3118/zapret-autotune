@@ -1,111 +1,223 @@
-# zapret-autotune (by vertu)
+<div align="center">
 
-Автоподбор (auto-tune) рабочей стратегии для обхода DPI-блокировок через **[zapret](https://github.com/bol-van/zapret)** — потому что провайдер регулярно меняет методы блокировки, и стратегия, работавшая вчера, сегодня может не работать.
+<img src="assets/banner.svg" alt="zapret-autotune" width="820">
 
-Скрипт держит обход живым сам: проверяет, реально ли открывается YouTube, а если стратегия «протухла» — перебирает доступные `.bat`-стратегии, ставит рабочую и запоминает её под текущую сеть. Работает на **Linux** (zapret `nfqws`) и **Windows** (zapret-win `winws2`).
+<br/>
 
-## Идея
+**Self re-tuning of a working DPI-bypass strategy for [zapret](https://github.com/bol-van/zapret).**
+Because the provider keeps changing its DPI — a strategy that worked yesterday may not work today.
 
-Статическая стратегия обхода — это лотерея. DPI-боксы провайдера переобучаются, и одна и та же стратегия то работает, то нет. Ценность — не в «одной волшебной» стратегии, а в **подстройке на лету**: канарейка (health-probe) → детект деградации → перебор стратегий → выбор лучшей. Ровно как это делают мобильные клиенты вроде ByeByeDPI, только здесь — для хоста.
+<br/>
 
-## Как это работает
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2ea44f.svg)
+![Bash](https://img.shields.io/badge/shell-bash-4EAA25?logo=gnu-bash&logoColor=white)
+![Python](https://img.shields.io/badge/python-3.x-3776AB?logo=python&logoColor=white)
+![PowerShell](https://img.shields.io/badge/powershell-5.1%2B-5391FE?logo=powershell&logoColor=white)
+![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
 
-1. **Канарейка** (`canary.py` / `win_autopilot.ps1`) проверяет здоровье обхода по *реальному прямому пути*:
-   - снимает proxy-env (`ALL_PROXY`/`HTTPS_PROXY` → иначе `curl` уходит через Tor и врёт),
-   - форсит IPv4,
-   - резолвит DNS через **DoH** с кэшем на диск + встроенными резервными IP (плейн `1.1.1.1` часто подменяется, а DoH иногда блокируется),
-   - судит «YouTube работает» по `www.youtube.com` (большинство из 3 попыток к реальному DoH-IP через `--resolve`).
-2. **Автопилот**:
-   - Linux — `systemd`-таймер раз в 2 мин (`autopilot.sh run`),
-   - Windows — `scheduled task` (persistent-цикл),
-   - при **2 подряд** unhealthy → перебирает стратегии, ставит первую рабочую, пишет «сеть→стратегия» в память.
-3. **Защита от отвала провайдера**: перед перебором проверяется, жив ли вообще интернет (`base_online`: TCP к `1.1.1.1:443`/`8.8.8.8:53`/`77.88.8.8:443`). Провайдер лёг → автопилот **не перебирает** (это бессмысленно и дёргает сервис), а ждёт; вернётся канал — либо продолжит на рабочей стратегии, либо подберёт новую, если DPI тоже сменился.
+[![CI](https://github.com/oleg3118/zapret-autotune/actions/workflows/ci.yml/badge.svg)](https://github.com/oleg3118/zapret-autotune/actions/workflows/ci.yml)
 
-## Состав
+<sub>Русская версия — **[README.ru.md](README.ru.md)**</sub>
 
+</div>
+
+---
+
+## ✨ What it does
+
+- 🔍 **Health-probe the real path** — a canary that fetches `www.youtube.com` over the *direct*
+  connection (not through Tor/WARP), forcing IPv4 and resolving via **DoH** with a cache + builtin
+  fallback IPs. No more false "it's blocked" from a poisoned DNS or a proxy env var.
+- 🔁 **Auto re-tune** — when the current zapret strategy stops bypassing (2 bad checks in a row),
+  it sweeps the available `.bat` strategies, applies the first working one, and remembers it.
+- 🛡️ **Provider-outage aware** — if the physical internet is down it does **not** thrash the
+  service; it just waits and resumes when the link is back.
+- 🐧 **Linux** (`nfqws`, systemd timer) and 🪟 **Windows** (`winws2`, SYSTEM scheduled task) —
+  same idea, native to each.
+
+## 📚 Table of contents
+
+- [Why](#-why) · [How it works](#️-how-it-works) · [Repository layout](#-repository-layout)
+- [Requirements](#-requirements) · [Install — Linux](#-install--linux) · [Install — Windows](#-install--windows)
+- [Configuration](#-configuration) · [Example output](#-example-output) · [FAQ](#-faq)
+- [Limitations](#️-limitations--disclaimer) · [Credits](#-credits) · [License](#-license)
+
+## 🎯 Why
+
+Static DPI-bypass is a lottery. Provider DPI boxes get retrained and a fixed strategy flips
+between working and broken. The value isn't the "one magic strategy" — it's **adapting on the
+fly**: canary → detect degradation → sweep strategies → apply the best. That's what mobile clients
+like ByeByeDPI do; this project does it for the **host**.
+
+## ⚙️ How it works
+
+```mermaid
+flowchart TD
+    T(["⏱ timer / task · every 2 min"]) --> G{"Base internet up?<br/>TCP 1.1.1.1:443"}
+    G -- no --> W["skip · wait for provider"] --> T
+    G -- yes --> C["🩺 Canary: DoH + curl --resolve<br/>www.youtube gate · majority 2/3"]
+    C --> H{"healthy?"}
+    H -- yes --> R["reset miss counter"] --> T
+    H -- no --> M["miss++"]
+    M --> M2{"miss ≥ 2?"}
+    M2 -- no --> T
+    M2 -- yes --> S["🔁 sweep strategies<br/>restart service per .bat"]
+    S --> A["✅ apply best working ·<br/>remember per network"] --> T
 ```
-linux/
-  canary.py                 # health-probe (Python, без зависимостей кроме curl)
-  autopilot.sh              # run/check/tune — оркестратор
-  install.sh                # ставит systemd timer
-  dtest                     # ручной тест прямого пути (curl без proxy + DoH)
-  config.example            # ZAPRET_DIR / SVC / THRESH / PROBE_TO
-  systemd/dpi-autopilot.*   # unit + 2-мин таймер
-  dns_cache.example.json    # сид кэша IP
-windows/
-  win_autopilot.ps1         # persistent-цикл: keep-alive + канарейка + перебор
-  install.ps1               # ставит scheduled task (SYSTEM, at startup)
+
+1. **Canary** (`linux/canary.py` / `windows/win_autopilot.ps1`) probes a small set of domains over
+   the direct path and judges *"YouTube works?"* by **majority of 3** requests to
+   `www.youtube.com` at a DoH-resolved IP.
+2. **Autopilot** — Linux runs `autopilot.sh run` from a systemd timer every 2 min; Windows runs a
+   persistent loop under a scheduled task. On **2 consecutive** failures → **sweep** → apply.
+3. **Outage guard** — a cheap `base_online()` (TCP to `1.1.1.1:443` / `8.8.8.8:53`) prevents
+   pointless re-tuning and service thrash while the provider is down.
+
+## 🗂 Repository layout
+
+```text
+zapret-autotune/
+├── linux/
+│   ├── canary.py            # health probe (python3 + curl, no other deps)
+│   ├── autopilot.sh         # run | check | tune
+│   ├── install.sh           # installs systemd unit + 2-min timer
+│   ├── dtest                # manual direct-path test (strips proxy, DoH)
+│   ├── config.example       # ZAPRET_DIR / SVC / THRESH / PROBE_TO
+│   ├── dns_cache.example.json
+│   └── systemd/             # dpi-autopilot.service + .timer
+├── windows/
+│   ├── win_autopilot.ps1    # persistent loop (keep-alive + canary + sweep)
+│   └── install.ps1          # registers the SYSTEM scheduled task
+├── docs/ARCHITECTURE.md     # deeper design notes
+└── assets/banner.svg
 ```
 
-## Требования
+## 📋 Requirements
 
-- **Готовый zapret-бандл со стратегиями `.bat`:**
-  - Linux: [Sergeydigl3/zapret-discord-youtube-linux](https://github.com/Sergeydigl3/zapret-discord-youtube-linux) (форк Flowseal под Linux; `nfqws` + `zapret-latest/*.bat` + сервис `zapret_discord_youtube`).
-  - Windows: [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (winws2 + WinDivert + стратегии).
+- A ready **zapret bundle with `.bat` strategies**:
+  - Linux — [Sergeydigl3/zapret-discord-youtube-linux](https://github.com/Sergeydigl3/zapret-discord-youtube-linux)
+    (`nfqws` + `zapret-latest/*.bat` + `zapret_discord_youtube` service).
+  - Windows — [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)
+    (`winws2` + WinDivert + strategies).
 - **Linux:** `python3`, `curl`, root (systemd).
-- **Windows:** PowerShell + встроенный `curl.exe`, права администратора (WinDivert-драйвер).
+- **Windows:** PowerShell + built-in `curl.exe`, Administrator (WinDivert driver).
 
-## Установка — Linux
+## 🐧 Install — Linux
 
 ```bash
-# 1) поставь и запусти сам zapret-бандл (пример):
+# 1) set up & start zapret itself (example):
 git clone https://github.com/Sergeydigl3/zapret-discord-youtube-linux.git ~/zapret-discord-youtube-linux
-cd ~/zapret-discord-youtube-linux && ./service.sh        # выбрать/поставить стратегию (сервис zapret_discord_youtube)
+cd ~/zapret-discord-youtube-linux && ./service.sh    # pick/install a strategy
 
-# 2) поставь автопилот:
+# 2) install the autopilot:
 git clone https://github.com/oleg3118/zapret-autotune.git ~/zapret-autotune
 cd ~/zapret-autotune
 ZAPRET_DIR=~/zapret-discord-youtube-linux ./linux/install.sh
 
-# 3) проверка:
-~/dpi-autopilot/autopilot.sh check          # healthy=True?
-systemctl list-timers dpi-autopilot.timer   # тикает раз в 2 мин
+# 3) verify:
+~/dpi-autopilot/autopilot.sh check                                  # healthy=True?
+systemctl list-timers dpi-autopilot.timer                          # ticking every 2 min
 dtest -o /dev/null -w '%{http_code} %{remote_ip}\n' https://www.youtube.com/
 tail -f ~/dpi-autopilot/autopilot.log
 ```
 
-`install.sh` копирует скрипты в `~/dpi-autopilot` (можно переопределить `INSTALL_DIR`), генерит systemd-юниты с реальным путём и включает таймер. `dtest` ставится в `/usr/local/bin`.
+`install.sh` copies the scripts to `~/dpi-autopilot` (override `INSTALL_DIR`), renders the systemd
+units with the real path, enables the timer, and drops `dtest` into `/usr/local/bin`.
 
-## Установка — Windows (на самом ПК)
+## 🪟 Install — Windows
 
 ```powershell
-# 1) скачать свежий Flowseal-релиз и распаковать в C:\zapret
-#    (должно быть: C:\zapret\bin\winws2.exe, bin\WinDivert.dll, lua\, lists\, general*.bat, service.bat)
+# 1) download the latest Flowseal release and extract to C:\zapret
+#    (so you have C:\zapret\bin\winws2.exe, bin\WinDivert.dll, lua\, lists\, general*.bat, service.bat)
 
-# 2) положи папку windows\ из этого репозитория рядом (например C:\zapret-installer\)
-#    и запусти в PowerShell от Администратора:
+# 2) copy the windows\ folder from this repo next to it (e.g. C:\zapret-installer\)
+#    and run in an ELEVATED PowerShell:
 cd C:\zapret-installer
 powershell -ExecutionPolicy Bypass -File install.ps1 -Root C:\zapret
 
-# 3) проверка:
+# 3) verify:
 Get-Content C:\zapret\autopilot.log -Tail 5    # cycle# healthy=True ...
-# остановить:  schtasks /end /tn zapret-autopilot ; taskkill /IM winws2.exe /F
+# stop:  schtasks /end /tn zapret-autopilot ; taskkill /IM winws2.exe /F
 ```
 
-`install.ps1` кладёт `win_autopilot.ps1` в `C:\zapret`, сидит `current.txt` и `dns_cache.json`, создаёт задачу `zapret-autopilot` (SYSTEM, at startup) и запускает её.
+`install.ps1` seeds `current.txt` / `dns_cache.json` and registers the `zapret-autopilot` scheduled
+task (SYSTEM, at startup) which survives reboots and SSH disconnects.
 
-> Какую стратегию взять стартовой — зависит от провайдера. На домашнем ISP работает `general (FAKE TLS AUTO).bat` (обычный `general.bat` — нет). Автопилот всё равно переберёт при необходимости.
+> The starter strategy is ISP-dependent. On the author's ISP `general (FAKE TLS AUTO).bat` works
+> (plain `general.bat` does **not**). The autopilot will sweep regardless.
 
-## Конфигурация
+## 🔧 Configuration
 
-- Linux: `~/dpi-autopilot/config` (`ZAPRET_DIR`, `SVC`, `THRESH` — порог проваливай до перебора, `PROBE_TO` — таймаут пробы).
-- Windows: `C:\zapret\current.txt` (стартовая стратегия), `win_autopilot.ps1` (`$candsOrdered`, `$builtin` IP, `THRESH`-эквивалент в цикле `$miss`).
-- Если у тебя другой регион/ISP — обнови `builtin`-IP в `canary.py`/`win_autopilot.ps1` и `dns_cache*.json` (они ISP/регион-зависимы).
+| Where | Setting | Meaning |
+|-------|---------|---------|
+| `~/dpi-autopilot/config` (Linux) | `ZAPRET_DIR` | path to the zapret bundle (with `conf.env`) |
+| | `SVC` | zapret systemd unit (default `zapret_discord_youtube.service`) |
+| | `THRESH` | consecutive unhealthy checks before sweeping (default `2`) |
+| | `PROBE_TO` | per-request probe timeout, seconds (default `8`) |
+| `C:\zapret\current.txt` (Windows) | — | starter strategy (`.bat` name) |
+| `canary.py` / `win_autopilot.ps1` | `builtin` IPs | DoH-blocked fallback IPs — update per region/ISP |
 
-## Поведение при отвале провайдера
+If you're in another region/ISP, refresh the `builtin` IP map and `dns_cache*.json` — they are
+region-specific and age over time.
 
-Автопилот видит, что базовый интернет лёг (`base_online` = false), и **ничего не перебирает/не рестартит** — просто ждёт (раз в 2 мин дешёвая проверка). Восстановление само начнётся, когда канал вернётся.
+## 🧪 Example output
 
-## Ограничения / дисклеймер
+```text
+$ ~/dpi-autopilot/autopilot.sh check
+[2026-12-13 13:33:50] check: healthy=True ok=11/7 yt=1 avg=350ms
 
-- Health-проверка субъективна (гейт — `www.youtube.com` + латентность). При специфичном DPI (только QUIC, только видео-поток) пороги стоит подкрутить.
-- `builtin` IP и списки стратегий со временем устаревают — это часть «на лету».
-- Инструмент для **личного обхода блокировок** в своей сети. Используй в рамках закона своей юрисдикции.
+$ python3 canary.py --group youtube --group general
+  OK   www.youtube.com                          code=200  404ms 142.251.152.4
+  OK   i.ytimg.com                              code=200  211ms 142.251.147.6
+  OK   www.google.com                           code=200  299ms 142.251.156.119
+  OK   example.com                              code=200  173ms 104.20.23.154
+  => 8/8 ok (need 5), YT(gate)=1, avg 404ms, healthy=True
+```
 
-## Благодарности
+```text
+Windows · C:\zapret\autopilot.log
+[2026-12-13 13:17:18] cycle#1 healthy=True ok=6/5 gate=True avg=444ms
+[2026-12-13 13:01:01] winws2 down -> relaunch general (FAKE TLS AUTO).bat
+```
 
-Стоит на плечах гигантов: [bol-van/zapret](https://github.com/bol-van/zapret) (движки `nfqws`/`winws2` + Lua), [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) и [Sergeydigl3/zapret-discord-youtube-linux](https://github.com/Sergeydigl3/zapret-discord-youtube-linux) (стратегии и обвязка). Идея динамического подбора — из [ByeByeDPI](https://github.com/romanvht/ByeByeDPI) / [FershAni/ByeByeDPI-Plus](https://github.com/FershAni/ByeByeDPI-Plus).
+## ❓ FAQ
 
-## Лицензия
+**Why judge by `www.youtube.com` and not `manifest.googlevideo.com`?** A `404` there means the host
+is *reachable*, not that playback works. `www.youtube.com` at a real DoH IP is a much more honest signal.
 
-MIT — см. [LICENSE](LICENSE).
+**Will it fight my watchdog / restart loops?** No. During a provider outage `base_online()` is false,
+so it neither sweeps nor restarts the service — it just waits.
+
+**Checks are slow / time out.** Some ISPs block the DoH endpoints (`cloudflare-dns.com`,
+`dns.google`). The probe uses a cache + builtin IPs so it still works; refresh the cache when you can.
+
+**Does it change the strategy while everything is fine?** No — it only tunes after `THRESH`
+consecutive failures and applies the best *working* candidate.
+
+## ⚠️ Limitations & disclaimer
+
+- The health signal is heuristic (`www.youtube.com` gate + latency). For unusual DPI (QUIC-only,
+  video-only throttling) tune the thresholds/domains.
+- `builtin` IPs and the upstream strategy list age — that's the "on the fly" part.
+- This is a tool for **personal bypass on your own network**. Use it lawfully in your jurisdiction.
+
+## 🙏 Credits
+
+This project is glue on top of other people's excellent work. Huge thanks to:
+
+- **[bol-van/zapret](https://github.com/bol-van/zapret)** — the `nfqws` (Linux) / `winws2` (Windows)
+  DPI-desync engines and the Lua core. Without it there is nothing to tune.
+- **[Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)** —
+  curated `.bat` strategy set + WinDivert packaging for Windows.
+- **[Sergeydigl3/zapret-discord-youtube-linux](https://github.com/Sergeydigl3/zapret-discord-youtube-linux)** —
+  the Linux port (systemd service `zapret_discord_youtube`, `zapret-latest/*.bat`, nftables glue).
+- **[romanvht/ByeByeDPI](https://github.com/romanvht/ByeByeDPI)** and
+  **[FershAni/ByeByeDPI-Plus](https://github.com/FershAni/ByeByeDPI-Plus)** — the mobile clients
+  whose on-the-fly strategy selection inspired this host-side autopilot.
+
+If upstream strategies or the desync engines change, keep them updated here too.
+
+## 📄 License
+
+[MIT](LICENSE) © vertu (oleg3118)

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    name: Linux scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: shellcheck
+        run: shellcheck -S warning linux/autopilot.sh linux/install.sh linux/dtest
+      - name: python syntax
+        run: python3 -m py_compile linux/canary.py
+
+  windows:
+    name: PowerShell parse
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse all .ps1
+        shell: pwsh
+        run: |
+          $bad = $false
+          foreach ($f in Get-ChildItem windows/*.ps1) {
+            $err = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$err)
+            if ($err) {
+              Write-Host "::error file=$($f.Name)::$($err[0].Message)"
+              $bad = $true
+            } else {
+              Write-Host "OK $($f.Name)"
+            }
+          }
+          if ($bad) { exit 1 }

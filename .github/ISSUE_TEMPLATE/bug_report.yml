@@ -1,0 +1,43 @@
+name: 🐞 Bug report
+description: Something isn't working — the probe misreads, tuning thrashes, install fails, etc.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Please attach **real** log lines where possible.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux (nfqws)
+        - Windows (winws2)
+    validations:
+      required: true
+  - type: input
+    id: zapret
+    attributes:
+      label: zapret bundle / version
+      description: e.g. Flowseal zapret-discord-youtube 2.0.0 (winws2 v1.0.7) or Sergeydigl3 0.5.0 (nfqws v72.13)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: Expected vs actual behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / probe output
+      description: Paste `autopilot.log` lines and `canary.py --json` (or Windows log) output.
+      render: text
+  - type: input
+    id: isp
+    attributes:
+      label: ISP / region (optional)
+      description: Helps refresh the builtin IPs and strategy order.

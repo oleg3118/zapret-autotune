@@ -1,0 +1,29 @@
+name: 💡 Feature request
+description: Suggest an improvement to the probe, the tuning logic, or cross-platform support.
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What's missing or painful today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Canary / health probe
+        - Tuning / sweep
+        - Linux
+        - Windows
+        - Docs / CI
+        - Other
