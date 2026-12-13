@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the autopilot, seeds config and registers the SYSTEM task. Path defaults to `<SystemDrive>\zapret`
   (not hardcoded to `C:`), overridable with `-Root` (e.g. `$env:ProgramFiles\zapret`); `-Tag` pins a
   release, `-Reinstall` refreshes the bundle.
+- Management: Windows `install.ps1 -Status | -Start | -Stop | -Uninstall [-Purge]`;
+  Linux `linux/uninstall.sh [--purge]` + `systemctl stop/start dpi-autopilot.timer`.
 - Documentation: bilingual README (EN / RU), `docs/ARCHITECTURE.md`, CI (shellcheck +
   `py_compile` + PowerShell parse), issue/PR templates.
 

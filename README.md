@@ -40,7 +40,7 @@ Because the provider keeps changing its DPI — a strategy that worked yesterday
 
 - [Why](#-why) · [How it works](#️-how-it-works) · [Repository layout](#-repository-layout)
 - [Requirements](#-requirements) · [Install — Linux](#-install--linux) · [Install — Windows](#-install--windows)
-- [Configuration](#-configuration) · [Example output](#-example-output) · [FAQ](#-faq)
+- [Configuration](#-configuration) · [Manage & uninstall](#-manage--uninstall) · [Example output](#-example-output) · [FAQ](#-faq)
 - [Limitations](#️-limitations--disclaimer) · [Credits](#-credits) · [License](#-license)
 
 ## 🎯 Why
@@ -82,6 +82,7 @@ zapret-autotune/
 │   ├── canary.py            # health probe (python3 + curl, no other deps)
 │   ├── autopilot.sh         # run | check | tune
 │   ├── install.sh           # installs systemd unit + 2-min timer
+│   ├── uninstall.sh         # removes the timer/units (--purge to delete files)
 │   ├── dtest                # manual direct-path test (strips proxy, DoH)
 │   ├── config.example       # ZAPRET_DIR / SVC / THRESH / PROBE_TO
 │   ├── dns_cache.example.json
@@ -173,6 +174,27 @@ refresh the bundle; `-Tag <ver>` pins a Flowseal release.
 
 > The starter strategy is ISP-dependent. On the author's ISP `general (FAKE TLS AUTO).bat` works
 > (plain `general.bat` does **not**). The autopilot will sweep regardless.
+
+## 🧹 Manage & uninstall
+
+**Windows** (elevated PowerShell, via `install.ps1`):
+
+```powershell
+... -File .\install.ps1 -Status             # task state + winws2 + last log lines
+... -File .\install.ps1 -Stop               # disable + stop  (won't return on reboot)
+... -File .\install.ps1 -Start              # enable + start
+... -File .\install.ps1 -Uninstall          # remove task, stop engine, keep files
+... -File .\install.ps1 -Uninstall -Purge   # also delete the bundle folder
+```
+
+**Linux** (systemd):
+
+```bash
+sudo systemctl stop  dpi-autopilot.timer    # stop auto-tuning (zapret keeps its current strategy)
+sudo systemctl start dpi-autopilot.timer    # resume
+./linux/uninstall.sh                        # remove timer/units, keep files
+./linux/uninstall.sh --purge                # also delete ~/dpi-autopilot and /usr/local/bin/dtest
+```
 
 ## 🔧 Configuration
 

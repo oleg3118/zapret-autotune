@@ -1,40 +1,92 @@
-# install.ps1 - installer for the zapret-win autopilot.
+# install.ps1 - installer / manager for the zapret-win autopilot.
 #
-# AUTO (one command, from a NORMAL PowerShell - it self-elevates):
+# INSTALL - auto (one command, from a NORMAL PowerShell - it self-elevates):
 #   $u='https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1'
 #   $f="$env:TEMP\za-install.ps1"; iwr -useb $u -OutFile $f
 #   Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$f`""
 #
-# MANUAL (bundle already extracted into -Root; just wires the autopilot):
-#   iwr -useb <the same raw url> -OutFile install.ps1
+# INSTALL - manual (bundle already extracted into -Root):
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Root D:\zapret
 #
-# If no zapret bundle is present under -Root, it downloads the latest Flowseal release
-# (zip) from GitHub and extracts it, then drops win_autopilot.ps1, seeds current.txt /
-# dns_cache.json and registers the 'zapret-autopilot' scheduled task (SYSTEM, at startup).
+# MANAGE (elevated PowerShell):
+#   ... -File .\install.ps1 -Status
+#   ... -File .\install.ps1 -Stop          # disable + stop (won't return on reboot)
+#   ... -File .\install.ps1 -Start         # enable + run
+#   ... -File .\install.ps1 -Uninstall     # remove task, stop engine; keep files
+#   ... -File .\install.ps1 -Uninstall -Purge   # also delete the bundle folder
 param(
   [string]$Root = '',                 # default: <SystemDrive>\zapret  (NOT hardcoded to C:)
   [string]$DefaultStrategy = 'general (FAKE TLS AUTO).bat',
   [string]$BundleUrl = '',            # optional: direct zip URL; otherwise the latest release is resolved
   [string]$Tag = '',                  # optional: pin a release tag, e.g. 2.0.0
   [switch]$Reinstall,                 # re-download the bundle even if it already exists
-  [switch]$NoStart
+  [switch]$NoStart,                   # install without starting the task now
+  [switch]$Status,                    # show task / engine / last log, then exit
+  [switch]$Start,                     # enable + start the task, then exit
+  [switch]$Stop,                      # disable + stop task and engine, then exit
+  [switch]$Uninstall,                 # remove task + stop engine, then exit
+  [switch]$Purge                      # with -Uninstall: also delete the Root folder
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+$TASK     = 'zapret-autopilot'
 $repoRaw  = 'https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows'
 $flowRepo = 'Flowseal/zapret-discord-youtube'
 
 function Info($m){ Write-Host "[*] $m" }
+function Ok($m){ Write-Host "[ok] $m" -ForegroundColor Green }
 function Die($m){ Write-Host "[x] $m" -ForegroundColor Red; exit 1 }
 
 # --- admin ---
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) { Die 'Run in an ELEVATED (Administrator) PowerShell.' }
 
-# --- resolve Root: never assume C: exists (uses the real SystemDrive; -Root overrides) ---
+# --- resolve Root (never assume C:) ---
 if (-not $Root) { $Root = Join-Path $env:SystemDrive 'zapret' }
+
+# ============================ MANAGEMENT ACTIONS ============================
+if ($Status) {
+  $t = Get-ScheduledTask -TaskName $TASK -ErrorAction SilentlyContinue
+  Write-Host ("[*] task '{0}': {1}" -f $TASK, $(if ($t) { "State=$($t.State)" } else { 'NOT installed' }))
+  $p = Get-Process winws2 -ErrorAction SilentlyContinue
+  Write-Host ("[*] winws2     : " + $(if ($p) { "running pid=$($p.Id)" } else { 'not running' }))
+  $log = Join-Path $Root 'autopilot.log'
+  if (Test-Path $log) { Write-Host '[*] last log:'; Get-Content $log -Tail 3 }
+  return
+}
+if ($Stop) {
+  Info 'Stopping (disable task + kill engine)...'
+  & schtasks /change /tn $TASK /disable 2>$null | Out-Null
+  & schtasks /end /tn $TASK 2>$null | Out-Null
+  & taskkill /IM winws2.exe /F 2>$null | Out-Null
+  Ok "stopped - won't return on reboot. Resume with -Start"
+  return
+}
+if ($Start) {
+  Info 'Starting...'
+  & schtasks /change /tn $TASK /enable 2>$null | Out-Null
+  & schtasks /run /tn $TASK 2>$null | Out-Null
+  Ok 'started - the loop launches winws2 within ~2s'
+  return
+}
+if ($Uninstall) {
+  Info 'Uninstalling...'
+  & schtasks /end /tn $TASK 2>$null | Out-Null
+  & taskkill /IM winws2.exe /F 2>$null | Out-Null
+  & schtasks /delete /tn $TASK /f 2>$null | Out-Null
+  Ok "task removed, engine stopped"
+  if ($Purge) {
+    if (Test-Path $Root) { Remove-Item -Recurse -Force $Root -ErrorAction SilentlyContinue; Ok "removed $Root" }
+  } else {
+    Write-Host "[i] files kept in $Root (re-run with -Purge to delete)"
+  }
+  Ok 'uninstalled'
+  return
+}
+# ===========================================================================
+
+# --- validate Root drive for install ---
 $qualifier = Split-Path -Qualifier $Root
 if ($qualifier -and -not (Test-Path $qualifier)) { Die "Drive '$qualifier' does not exist (pass -Root <path> on an existing drive)." }
 Info "Install target: $Root"
@@ -66,12 +118,10 @@ if ($haveBundle -and -not $Reinstall) {
   try {
     Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'x') -Force -ErrorAction Stop
   } catch {
-    # built-in fallback: .NET ZipFile (no external archiver needed)
     Info "Expand-Archive unavailable -> using .NET ZipFile"
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tmp 'x'))
   }
-  # locate the dir that actually contains bin\winws2.exe (handles a nested top-level folder)
   $winws = Get-ChildItem (Join-Path $tmp 'x') -Recurse -Filter 'winws2.exe' -File |
            Where-Object { $_.Directory.Name -eq 'bin' } | Select-Object -First 1
   if (-not $winws) { Die "Bundle did not contain bin\winws2.exe." }
@@ -99,10 +149,11 @@ if (-not (Test-Path (Join-Path $Root 'dns_cache.json'))) { '{"www.youtube.com":"
 
 # --- register the persistent SYSTEM task ---
 $tr = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$Root\win_autopilot.ps1`""
-& schtasks /create /tn zapret-autopilot /tr $tr /sc onstart /ru SYSTEM /rl highest /f | Out-Null
+& schtasks /create /tn $TASK /tr $tr /sc onstart /ru SYSTEM /rl highest /f | Out-Null
 if (-not $NoStart) {
-  & schtasks /end /tn zapret-autopilot 2>$null | Out-Null
-  & schtasks /run /tn zapret-autopilot | Out-Null
+  & schtasks /change /tn $TASK /enable 2>$null | Out-Null
+  & schtasks /end /tn $TASK 2>$null | Out-Null
+  & schtasks /run /tn $TASK | Out-Null
 }
 
 Write-Host ""
@@ -110,7 +161,7 @@ Write-Host "==========================================================" -Foregro
 Write-Host " zapret-autotune installed" -ForegroundColor Green
 Write-Host "   root     : $Root"
 Write-Host "   strategy : $DefaultStrategy   (edit current.txt to change)"
-Write-Host "   task     : 'zapret-autopilot' (SYSTEM, at startup)"
+Write-Host "   task     : '$TASK' (SYSTEM, at startup)"
 Write-Host "   log      : $Root\autopilot.log"
-Write-Host "   stop     : schtasks /end /tn zapret-autopilot ; taskkill /IM winws2.exe /F"
+Write-Host "   manage   : -Status | -Start | -Stop | -Uninstall [-Purge]"
 Write-Host "==========================================================" -ForegroundColor Green

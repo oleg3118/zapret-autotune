@@ -57,6 +57,7 @@ zapret-autotune/
 │   ├── canary.py            # health-probe (python3 + curl, других зависимостей нет)
 │   ├── autopilot.sh         # run | check | tune
 │   ├── install.sh           # ставит systemd unit + таймер 2 мин
+│   ├── uninstall.sh         # снимает таймер/юниты (--purge — удалить файлы)
 │   ├── dtest                # ручной тест прямого пути (снимает proxy, DoH)
 │   ├── config.example       # ZAPRET_DIR / SVC / THRESH / PROBE_TO
 │   ├── dns_cache.example.json
@@ -139,6 +140,27 @@ Get-Content D:\zapret\autopilot.log -Tail 5    # cycle# healthy=True ...
 `install.ps1` сидит `current.txt` / `dns_cache.json` и создаёт задачу `zapret-autopilot` (SYSTEM, at startup), живущую после ребута и разрыва SSH. Повторный запуск с `-Reinstall` обновит бандл; `-Tag <ver>` фиксирует версию Flowseal.
 
 > Стартовая стратегия зависит от провайдера. На ISP автора работает `general (FAKE TLS AUTO).bat` (обычный `general.bat` — нет). Автопилот всё равно переберёт при необходимости.
+
+## 🧹 Управление и удаление
+
+**Windows** (PowerShell от админа, через `install.ps1`):
+
+```powershell
+... -File .\install.ps1 -Status             # состояние задачи + winws2 + последние строки лога
+... -File .\install.ps1 -Stop               # disable + stop (не вернётся после ребута)
+... -File .\install.ps1 -Start              # enable + start
+... -File .\install.ps1 -Uninstall          # удалить задачу, остановить движок, файлы оставить
+... -File .\install.ps1 -Uninstall -Purge   # плюс удалить папку бандла
+```
+
+**Linux** (systemd):
+
+```bash
+sudo systemctl stop  dpi-autopilot.timer    # остановить автоподбор (zapret остаётся на текущей стратегии)
+sudo systemctl start dpi-autopilot.timer    # возобновить
+./linux/uninstall.sh                        # снять таймер/юниты, файлы оставить
+./linux/uninstall.sh --purge                # плюс удалить ~/dpi-autopilot и /usr/local/bin/dtest
+```
 
 ## Конфигурация
 
