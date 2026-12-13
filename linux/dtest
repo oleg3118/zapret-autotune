@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# dtest - manual test of the DIRECT path (via zapret, NOT through a proxy env var).
+# Many setups export ALL_PROXY/HTTPS_PROXY (e.g. Tor :9050); this strips them so
+# curl actually exercises zapret. DNS via DoH (plain 1.1.1.1 is often poisoned).
+#   dtest -sI https://www.youtube.com/
+#   dtest -o /dev/null -w '%{http_code} %{remote_ip}\n' https://www.youtube.com/
+exec env -u ALL_PROXY -u all_proxy -u HTTPS_PROXY -u https_proxy \
+         -u HTTP_PROXY -u http_proxy -u NO_PROXY -u no_proxy \
+  curl -4 --noproxy '*' --doh-url https://cloudflare-dns.com/dns-query "$@"

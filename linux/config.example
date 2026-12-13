@@ -1,0 +1,6 @@
+# Example config for the Linux autopilot. Copy to ./config next to autopilot.sh
+# (install.sh writes this automatically).
+ZAPRET_DIR=/home/vertu/zapret-discord-youtube-linux
+SVC=zapret_discord_youtube.service
+THRESH=2
+PROBE_TO=8

@@ -1,0 +1,12 @@
+# runtime state / logs / caches
+linux/state/
+linux/autopilot.log
+linux/dns_cache.json
+linux/config
+**/autopilot.log
+**/w2.log
+**/run.out
+windows/current.txt
+windows/dns_cache.json
+*.bak
+*.bak.*

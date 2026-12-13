@@ -1,0 +1,10 @@
+[Unit]
+Description=zapret DPI-bypass autopilot (health check + auto re-tune)
+After=network-online.target zapret_discord_youtube.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash __AP__/autopilot.sh run
+TimeoutStartSec=1200
+Nice=10
