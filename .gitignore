@@ -10,3 +10,7 @@ windows/current.txt
 windows/dns_cache.json
 *.bak
 *.bak.*
+
+# python
+__pycache__/
+*.pyc
