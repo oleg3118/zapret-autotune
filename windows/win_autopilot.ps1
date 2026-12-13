@@ -5,7 +5,7 @@
 # ssh drop and works under a SYSTEM scheduled task (unlike start /min or start /b).
 param([switch]$Once, [int]$MaxCycles = 0, [string]$Root = '')
 $ErrorActionPreference = 'SilentlyContinue'
-if (-not $Root) { if ($PSScriptRoot) { $Root = $PSScriptRoot } else { $Root = 'C:\zapret' } }
+if (-not $Root) { if ($PSScriptRoot) { $Root = $PSScriptRoot } else { $Root = Join-Path $env:SystemDrive 'zapret' } }
 $root = $Root
 $curl = "$env:SystemRoot\System32\curl.exe"
 $tk   = "$env:SystemRoot\System32\taskkill.exe"

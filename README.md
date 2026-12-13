@@ -88,7 +88,7 @@ zapret-autotune/
 │   └── systemd/             # dpi-autopilot.service + .timer
 ├── windows/
 │   ├── win_autopilot.ps1    # persistent loop (keep-alive + canary + sweep)
-│   └── install.ps1          # registers the SYSTEM scheduled task
+│   └── install.ps1          # auto/manual installer (downloads bundle + registers task)
 ├── docs/ARCHITECTURE.md     # deeper design notes
 └── assets/banner.svg
 ```
@@ -127,22 +127,49 @@ units with the real path, enables the timer, and drops `dtest` into `/usr/local/
 
 ## 🪟 Install — Windows
 
-```powershell
-# 1) download the latest Flowseal release and extract to C:\zapret
-#    (so you have C:\zapret\bin\winws2.exe, bin\WinDivert.dll, lua\, lists\, general*.bat, service.bat)
+> **No archiver needed.** The installer downloads the `.zip` and extracts it with Windows' built-in
+> `Expand-Archive` (fallback: .NET `ZipFile`). No WinRAR / 7-Zip required.
+>
+> **The path is not hardcoded to `C:`.** Default target is `<SystemDrive>\zapret` — i.e. `D:\zapret`
+> if the system drive isn't C:. Override with `-Root`, e.g. `-Root "$env:ProgramFiles\zapret"`.
 
-# 2) copy the windows\ folder from this repo next to it (e.g. C:\zapret-installer\)
-#    and run in an ELEVATED PowerShell:
-cd C:\zapret-installer
-powershell -ExecutionPolicy Bypass -File install.ps1 -Root C:\zapret
+### ⚡ Auto install — one command
+
+From a **normal** PowerShell (it self-elevates and does everything — resolves & downloads the latest
+Flowseal bundle, extracts it, drops the autopilot, registers the task):
+
+```powershell
+$u='https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1'
+$f="$env:TEMP\za-install.ps1"; iwr -useb $u -OutFile $f
+Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$f`""
+```
+
+Already elevated? `iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 | iex`
+
+Custom location or pinned version — pass `-Root` / `-Tag`:
+
+```powershell
+... -File ...\install.ps1 -Root "$env:ProgramFiles\zapret" -Tag 2.0.0
+```
+
+### 🧰 Manual install — you already have the bundle
+
+```powershell
+# 1) download the Flowseal release .zip and "Extract All" (Explorer handles .zip natively)
+#    to e.g. D:\zapret  -> should contain bin\winws2.exe, bin\WinDivert.dll, lua\, lists\, *.bat
+
+# 2) fetch the installer and point it at that folder (it reuses the existing bundle):
+iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Root D:\zapret
 
 # 3) verify:
-Get-Content C:\zapret\autopilot.log -Tail 5    # cycle# healthy=True ...
+Get-Content D:\zapret\autopilot.log -Tail 5    # cycle# healthy=True ...
 # stop:  schtasks /end /tn zapret-autopilot ; taskkill /IM winws2.exe /F
 ```
 
 `install.ps1` seeds `current.txt` / `dns_cache.json` and registers the `zapret-autopilot` scheduled
-task (SYSTEM, at startup) which survives reboots and SSH disconnects.
+task (SYSTEM, at startup) which survives reboots and SSH disconnects. Re-run with `-Reinstall` to
+refresh the bundle; `-Tag <ver>` pins a Flowseal release.
 
 > The starter strategy is ISP-dependent. On the author's ISP `general (FAKE TLS AUTO).bat` works
 > (plain `general.bat` does **not**). The autopilot will sweep regardless.
@@ -155,7 +182,7 @@ task (SYSTEM, at startup) which survives reboots and SSH disconnects.
 | | `SVC` | zapret systemd unit (default `zapret_discord_youtube.service`) |
 | | `THRESH` | consecutive unhealthy checks before sweeping (default `2`) |
 | | `PROBE_TO` | per-request probe timeout, seconds (default `8`) |
-| `C:\zapret\current.txt` (Windows) | — | starter strategy (`.bat` name) |
+| `<root>\current.txt` (Windows; default `<SystemDrive>\zapret`) | — | starter strategy (`.bat` name) |
 | `canary.py` / `win_autopilot.ps1` | `builtin` IPs | DoH-blocked fallback IPs — update per region/ISP |
 
 If you're in another region/ISP, refresh the `builtin` IP map and `dns_cache*.json` — they are

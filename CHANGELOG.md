@@ -18,8 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `refresh-on-fail`: when the gate fails on a cached IP, re-resolve once and retry (Google
   video IPs flap).
 - `dtest` helper — manual direct-path test that strips proxy env and forces DoH.
-- `linux/install.sh` — copies scripts, generates systemd units with the real path, enables
-  the timer; `windows/install.ps1` — seeds config and registers the scheduled task.
+- `linux/install.sh` — copies scripts, generates systemd units with the real path, enables the timer.
+- `windows/install.ps1` — **one-command installer**: resolves & downloads the latest Flowseal release
+  `.zip`, extracts it with built-in `Expand-Archive` (fallback .NET `ZipFile`, no WinRAR/7-Zip), drops
+  the autopilot, seeds config and registers the SYSTEM task. Path defaults to `<SystemDrive>\zapret`
+  (not hardcoded to `C:`), overridable with `-Root` (e.g. `$env:ProgramFiles\zapret`); `-Tag` pins a
+  release, `-Reinstall` refreshes the bundle.
 - Documentation: bilingual README (EN / RU), `docs/ARCHITECTURE.md`, CI (shellcheck +
   `py_compile` + PowerShell parse), issue/PR templates.
 

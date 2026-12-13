@@ -63,7 +63,7 @@ zapret-autotune/
 │   └── systemd/             # dpi-autopilot.service + .timer
 ├── windows/
 │   ├── win_autopilot.ps1    # persistent-цикл (keep-alive + канарейка + перебор)
-│   └── install.ps1          # регистрирует SYSTEM scheduled task
+│   └── install.ps1          # авто/ручной установщик (качает бандл + создаёт задачу)
 ├── docs/ARCHITECTURE.md
 └── assets/banner.svg
 ```
@@ -99,21 +99,44 @@ tail -f ~/dpi-autopilot/autopilot.log
 
 ## Установка — Windows (на самом ПК)
 
-```powershell
-# 1) скачать свежий Flowseal-релиз и распаковать в C:\zapret
-#    (должно быть: C:\zapret\bin\winws2.exe, bin\WinDivert.dll, lua\, lists\, general*.bat, service.bat)
+> **Архиватор не нужен.** Установщик качает `.zip` и распаковывает встроенным `Expand-Archive` (fallback: .NET `ZipFile`). WinRAR/7-Zip не требуются.
+>
+> **Путь не хардкодится на `C:`.** По умолчанию — `<SystemDrive>\zapret` (т.е. `D:\zapret`, если системный диск не C:). Переопределяется через `-Root`, например `-Root "$env:ProgramFiles\zapret"`.
 
-# 2) скопировать папку windows\ из этого репо рядом (например C:\zapret-installer\)
-#    и запустить в PowerShell от Администратора:
-cd C:\zapret-installer
-powershell -ExecutionPolicy Bypass -File install.ps1 -Root C:\zapret
+### ⚡ Автоустановка — одной командой
+
+Из **обычного** PowerShell (сам поднимет права и сделает всё: найдёт и скачает свежий Flowseal-бандл, распакует, положит автопилот, создаст задачу):
+
+```powershell
+$u='https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1'
+$f="$env:TEMP\za-install.ps1"; iwr -useb $u -OutFile $f
+Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$f`""
+```
+
+Уже поднял права? `iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 | iex`
+
+Другой путь или фиксированная версия — добавь `-Root` / `-Tag`:
+
+```powershell
+... -File ...\install.ps1 -Root "$env:ProgramFiles\zapret" -Tag 2.0.0
+```
+
+### 🧰 Ручная установка — бандл уже есть
+
+```powershell
+# 1) скачать .zip релиза Flowseal и «Извлечь всё» (Проводник сам открывает .zip)
+#    в напр. D:\zapret -> должно быть bin\winws2.exe, bin\WinDivert.dll, lua\, lists\, *.bat
+
+# 2) скачать установщик и указать ему папку (существующий бандл переиспользуется):
+iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Root D:\zapret
 
 # 3) проверка:
-Get-Content C:\zapret\autopilot.log -Tail 5    # cycle# healthy=True ...
+Get-Content D:\zapret\autopilot.log -Tail 5    # cycle# healthy=True ...
 # остановить:  schtasks /end /tn zapret-autopilot ; taskkill /IM winws2.exe /F
 ```
 
-`install.ps1` сидит `current.txt` / `dns_cache.json` и создаёт задачу `zapret-autopilot` (SYSTEM, at startup), живущую после ребута и разрыва SSH.
+`install.ps1` сидит `current.txt` / `dns_cache.json` и создаёт задачу `zapret-autopilot` (SYSTEM, at startup), живущую после ребута и разрыва SSH. Повторный запуск с `-Reinstall` обновит бандл; `-Tag <ver>` фиксирует версию Flowseal.
 
 > Стартовая стратегия зависит от провайдера. На ISP автора работает `general (FAKE TLS AUTO).bat` (обычный `general.bat` — нет). Автопилот всё равно переберёт при необходимости.
 
@@ -125,7 +148,7 @@ Get-Content C:\zapret\autopilot.log -Tail 5    # cycle# healthy=True ...
 | | `SVC` | systemd-юнит zapret (по умолчанию `zapret_discord_youtube.service`) |
 | | `THRESH` | сколько подряд unhealthy до перебора (по умолчанию `2`) |
 | | `PROBE_TO` | таймаут одной пробы, сек (по умолчанию `8`) |
-| `C:\zapret\current.txt` (Windows) | — | стартовая стратегия (`.bat`) |
+| `<root>\current.txt` (Windows; по умолчанию `<SystemDrive>\zapret`) | — | стартовая стратегия (`.bat`) |
 | `canary.py` / `win_autopilot.ps1` | `builtin` IP | резервные IP на случай блока DoH — обновляй под регион/ISP |
 
 ## Пример вывода
