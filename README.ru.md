@@ -31,6 +31,7 @@
 - [Почему это нужно](#-почему-это-нужно)
 - [Как это работает](#-как-это-работает)
 - [Установка — Windows одной командой](#-установка-windows-одной-командой)
+- [Обновление уже установленной версии](#-обновление-уже-установленной-версии)
 - [Установка — Linux](#-установка-linux)
 - [Требования](#-требования)
 - [Управление и удаление](#-управление-и-удаление)
@@ -130,6 +131,30 @@ Get-Content <папка_установки>\autopilot.log -Tail 5
 # ожидаемая строка: cycle# ... healthy=True ...
 ```
 
+## 🔄 Обновление уже установленной версии
+
+Если программа уже установлена, обновить её можно так же просто, как поставить впервые, — одной строкой из **обычного** PowerShell (права администратора установщик запросит сам):
+
+```powershell
+irm https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/update.ps1 | iex
+```
+
+Что делает обновление:
+
+1. Останавливает работающую службу и задачу автопилота на время замены файлов.
+2. Скачивает свежую версию сборника zapret (последний релиз Flowseal) и обновляет `win_autopilot.ps1`.
+3. **Сохраняет ваши настройки и состояние:** выбранную стратегию (`current.txt`), кэш DNS (`dns_cache.json`), журнал (`autopilot.log`) и служебный файл запуска (`_run.bat`) — они не перезаписываются.
+4. Снова регистрирует задачу и запускает автопилот. После обновления служба продолжит работать на той же стратегии, что и до него.
+
+Нужна определённая версия сборника или другая папка? Скачайте установщик в файл и запустите его с ключом `-Update` и нужными параметрами:
+
+```powershell
+iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Update -Root D:\zapret -Tag 2.0.0
+```
+
+> Тот же результат даст повторный запуск обычной команды установки — программа обнаружит уже установленный сборник и обновит его. Ключ `-Update` лишь делает намерение явным и сразу останавливает работающую службу.
+
 ## 🐧 Установка — Linux
 
 Сначала установите и запустите сам zapret (пример для сборника [Sergeydigl3/zapret-discord-youtube-linux](https://github.com/Sergeydigl3/zapret-discord-youtube-linux)):
@@ -174,6 +199,7 @@ tail -f ~/dpi-autopilot/autopilot.log
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Status              # состояние задачи, движка и последние строки лога
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Stop                # остановить: задача отключена, после перезагрузки не вернётся
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Start               # снова включить и запустить
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Update             # обновить установленную версию, настройки сохранить
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall           # удалить задачу и остановить движок, файлы оставить
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall -Purge    # то же, плюс удалить папку со сборником
 ```
@@ -215,7 +241,8 @@ zapret-autotune/
 │   └── systemd/             # юниты dpi-autopilot.service и dpi-autopilot.timer
 ├── windows/
 │   ├── win_autopilot.ps1    # постоянно работающий цикл: проверка + перебор стратегий
-│   └── install.ps1          # установщик и управление: скачивает сборник, создаёт задачу
+│   ├── install.ps1          # установщик и управление: скачивает сборник, создаёт задачу
+│   └── update.ps1           # обновление уже установленной версии (запускает install.ps1 -Update)
 ├── docs/ARCHITECTURE.md     # подробнее об устройстве и о том, почему проверка устроена именно так
 └── assets/banner.svg
 ```

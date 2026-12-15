@@ -38,10 +38,10 @@ Because the provider keeps changing its DPI — a strategy that worked yesterday
 
 ## 📚 Table of contents
 
-- [Why](#-why) · [How it works](#️-how-it-works) · [Repository layout](#-repository-layout)
-- [Requirements](#-requirements) · [Install — Linux](#-install--linux) · [Install — Windows](#-install--windows)
-- [Configuration](#-configuration) · [Manage & uninstall](#-manage--uninstall) · [Example output](#-example-output) · [FAQ](#-faq)
-- [Limitations](#️-limitations--disclaimer) · [Credits](#-credits) · [License](#-license)
+- [Why](#-why) · [How it works](#-how-it-works) · [Repository layout](#-repository-layout)
+- [Requirements](#-requirements) · [Install — Windows](#-install-windows) · [Update](#-updating-an-existing-installation) · [Install — Linux](#-install-linux)
+- [Configuration](#-configuration) · [Manage & uninstall](#-manage-uninstall) · [Example output](#-example-output) · [FAQ](#-faq)
+- [Limitations](#-limitations-disclaimer) · [Credits](#-credits) · [License](#-license)
 
 ## 🎯 Why
 
@@ -89,7 +89,8 @@ zapret-autotune/
 │   └── systemd/             # dpi-autopilot.service + .timer
 ├── windows/
 │   ├── win_autopilot.ps1    # persistent loop (keep-alive + canary + sweep)
-│   └── install.ps1          # auto/manual installer (downloads bundle + registers task)
+│   ├── install.ps1          # auto/manual installer (downloads bundle + registers task)
+│   └── update.ps1           # update an existing install (runs install.ps1 -Update)
 ├── docs/ARCHITECTURE.md     # deeper design notes
 └── assets/banner.svg
 ```
@@ -103,6 +104,31 @@ zapret-autotune/
     (`winws2` + WinDivert + strategies).
 - **Linux:** `python3`, `curl`, root (systemd).
 - **Windows:** PowerShell + built-in `curl.exe`, Administrator (WinDivert driver).
+
+## 🔄 Updating an existing installation
+
+If the program is already installed, updating it is just as easy — one line from a **normal**
+PowerShell (the installer asks for elevation itself):
+
+```powershell
+irm https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/update.ps1 | iex
+```
+
+The update stops the running task/engine, downloads the latest Flowseal bundle, replaces
+`win_autopilot.ps1`, then re-registers the task and starts it again. Your state is preserved:
+`current.txt` (the chosen strategy), `dns_cache.json`, `autopilot.log` and `_run.bat` are
+never overwritten, and bypass keeps working on the same strategy after the update.
+
+Need a pinned bundle version or a custom folder? Download the installer to a file and run it
+with `-Update` plus the parameters you need:
+
+```powershell
+iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Update -Root D:\zapret -Tag 2.0.0
+```
+
+> Re-running the plain install one-liner has the same effect — an existing bundle is detected
+> and refreshed. `-Update` just makes the intent explicit and stops the running service first.
 
 ## 🐧 Install — Linux
 

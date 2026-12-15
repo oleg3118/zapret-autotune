@@ -9,6 +9,11 @@
 # INSTALL - manual (bundle already extracted into -Root):
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Root D:\zapret
 #
+# UPDATE - already installed (keeps current.txt / dns_cache.json / autopilot.log / _run.bat,
+# refreshes the bundle + autopilot, restarts the task):
+#   irm https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/update.ps1 | iex
+#   (update.ps1 is a thin bootstrapper: it downloads the latest install.ps1 and runs it -Update)
+#
 # MANAGE (elevated PowerShell):
 #   ... -File .\install.ps1 -Status
 #   ... -File .\install.ps1 -Stop          # disable + stop (won't return on reboot)
@@ -21,6 +26,7 @@ param(
   [string]$BundleUrl = '',            # optional: direct zip URL; otherwise the latest release is resolved
   [string]$Tag = '',                  # optional: pin a release tag, e.g. 2.0.0
   [switch]$Reinstall,                 # re-download the bundle even if it already exists
+  [switch]$Update,                    # update an existing install: refresh bundle+autopilot, keep user state files
   [switch]$NoStart,                   # install without starting the task now
   [switch]$Status,                    # show task / engine / last log, then exit
   [switch]$Start,                     # enable + start the task, then exit
@@ -54,6 +60,7 @@ if (-not $isAdmin) {
   if ($BundleUrl)      { $fargs += @('-BundleUrl', "`"$BundleUrl`"") }
   if ($Tag)            { $fargs += @('-Tag', $Tag) }
   if ($Reinstall)      { $fargs += '-Reinstall' }
+  if ($Update)         { $fargs += '-Update' }
   if ($NoStart)        { $fargs += '-NoStart' }
   if ($Status)         { $fargs += '-Status' }
   if ($Start)          { $fargs += '-Start' }
@@ -117,7 +124,16 @@ Info "Install target: $Root"
 
 # --- ensure the zapret bundle is present ---
 $haveBundle = Test-Path (Join-Path $Root 'bin\winws2.exe')
-if ($haveBundle -and -not $Reinstall) {
+$wantDownload = $Reinstall -or $Update -or -not $haveBundle
+if ($Update) {
+  if (-not $haveBundle) { Die "Nothing to update: no zapret bundle in $Root. Run a plain install first (see README), or use -Reinstall." }
+  Info "Update mode: refreshing bundle + autopilot in $Root (your current.txt / dns_cache.json / autopilot.log / _run.bat are kept)"
+  # Stop the running loop/engine and disable the task while files are replaced,
+  # so nothing is overwritten from under a running process. Re-enabled/started at the end.
+  & schtasks /end /tn $TASK 2>$null | Out-Null
+  & taskkill /IM winws2.exe /F 2>$null | Out-Null
+}
+if ($haveBundle -and -not $wantDownload) {
   Info "zapret bundle already present, reusing ($Root)"
 } else {
   if (-not $BundleUrl) {
@@ -167,7 +183,7 @@ if ($apLocal -and (Test-Path $apLocal)) {
   Invoke-WebRequest -Uri "$repoRaw/win_autopilot.ps1" -OutFile $apDest -UseBasicParsing
 }
 
-# --- seed config ---
+# --- seed config (never overwrite user state on update / re-run) ---
 if (-not (Test-Path (Join-Path $Root 'current.txt')))    { Set-Content (Join-Path $Root 'current.txt') $DefaultStrategy -Encoding ASCII }
 if (-not (Test-Path (Join-Path $Root 'dns_cache.json'))) { '{"www.youtube.com":"142.251.152.4"}' | Set-Content (Join-Path $Root 'dns_cache.json') -Encoding ASCII }
 
@@ -182,10 +198,14 @@ if (-not $NoStart) {
 
 Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host " zapret-autotune installed" -ForegroundColor Green
+$mode = if ($Update) { 'updated' } else { 'installed' }
+$curStrategy = $DefaultStrategy
+$curFile = Join-Path $Root 'current.txt'
+if (Test-Path $curFile) { $tmpCur = (Get-Content $curFile -Raw -ErrorAction SilentlyContinue); if ($tmpCur) { $curStrategy = $tmpCur.Trim() } }
+Write-Host " zapret-autotune $mode" -ForegroundColor Green
 Write-Host "   root     : $Root"
-Write-Host "   strategy : $DefaultStrategy   (edit current.txt to change)"
+Write-Host "   strategy : $curStrategy   (edit current.txt to change)"
 Write-Host "   task     : '$TASK' (SYSTEM, at startup)"
 Write-Host "   log      : $Root\autopilot.log"
-Write-Host "   manage   : -Status | -Start | -Stop | -Uninstall [-Purge]"
+Write-Host "   manage   : -Status | -Start | -Stop | -Update | -Uninstall [-Purge]"
 Write-Host "==========================================================" -ForegroundColor Green
