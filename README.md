@@ -136,21 +136,19 @@ units with the real path, enables the timer, and drops `dtest` into `/usr/local/
 
 ### ⚡ Auto install — one command
 
-From a **normal** PowerShell (it self-elevates and does everything — resolves & downloads the latest
-Flowseal bundle, extracts it, drops the autopilot, registers the task):
+From a **normal** (non-elevated) PowerShell, run a single line — it asks for elevation itself
+(click **Yes** at the UAC prompt), then resolves & downloads the latest Flowseal bundle,
+extracts it with built-in tools, installs the autopilot and registers the task:
 
 ```powershell
-$u='https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1'
-$f="$env:TEMP\za-install.ps1"; iwr -useb $u -OutFile $f
-Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$f`""
+irm https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 | iex
 ```
 
-Already elevated? `iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 | iex`
-
-Custom location or pinned version — pass `-Root` / `-Tag`:
+Custom location or pinned version — download the file first, then pass `-Root` / `-Tag`:
 
 ```powershell
-... -File ...\install.ps1 -Root "$env:ProgramFiles\zapret" -Tag 2.0.0
+iwr -useb https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Root "$env:ProgramFiles\zapret" -Tag 2.0.0
 ```
 
 ### 🧰 Manual install — you already have the bundle

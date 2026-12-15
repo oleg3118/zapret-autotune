@@ -1,9 +1,10 @@
 # install.ps1 - installer / manager for the zapret-win autopilot.
 #
-# INSTALL - auto (one command, from a NORMAL PowerShell - it self-elevates):
-#   $u='https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1'
-#   $f="$env:TEMP\za-install.ps1"; iwr -useb $u -OutFile $f
-#   Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","`"$f`""
+# INSTALL - one command, from a NORMAL (non-elevated) PowerShell:
+#   irm https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1 | iex
+#   The script re-launches itself elevated (UAC prompt - click "Yes"), then downloads the
+#   latest Flowseal zapret bundle, installs the autopilot and registers a SYSTEM task.
+#   Custom path/version: download the file first, then run it with -Root / -Tag (see README).
 #
 # INSTALL - manual (bundle already extracted into -Root):
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Root D:\zapret
@@ -38,9 +39,32 @@ function Info($m){ Write-Host "[*] $m" }
 function Ok($m){ Write-Host "[ok] $m" -ForegroundColor Green }
 function Die($m){ Write-Host "[x] $m" -ForegroundColor Red; exit 1 }
 
-# --- admin ---
+# --- admin: self-elevate (so the one-liner works from a normal PowerShell) ---
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) { Die 'Run in an ELEVATED (Administrator) PowerShell.' }
+if (-not $isAdmin) {
+  # `irm ... | iex` has no script file / $PSScriptRoot, so download ourselves to TEMP and
+  # re-launch elevated, forwarding every parameter. Guard env var prevents an elevate loop.
+  if ($env:ZA_ELEVATED -eq '1') { Die 'Administrator rights are required, but elevation did not take effect. Please run PowerShell as Administrator and retry.' }
+  Info 'Not running as Administrator - requesting elevation (click "Yes" in the UAC prompt)...'
+  $self = Join-Path $env:TEMP 'za-install.ps1'
+  try { Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/oleg3118/zapret-autotune/main/windows/install.ps1' -OutFile $self -UseBasicParsing } catch { Die "Could not download the installer for elevation: $($_.Exception.Message)" }
+  $fargs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$self`"")
+  if ($Root)           { $fargs += @('-Root', "`"$Root`"") }
+  if ($DefaultStrategy -ne 'general (FAKE TLS AUTO).bat') { $fargs += @('-DefaultStrategy', "`"$DefaultStrategy`"") }
+  if ($BundleUrl)      { $fargs += @('-BundleUrl', "`"$BundleUrl`"") }
+  if ($Tag)            { $fargs += @('-Tag', $Tag) }
+  if ($Reinstall)      { $fargs += '-Reinstall' }
+  if ($NoStart)        { $fargs += '-NoStart' }
+  if ($Status)         { $fargs += '-Status' }
+  if ($Start)          { $fargs += '-Start' }
+  if ($Stop)           { $fargs += '-Stop' }
+  if ($Uninstall)      { $fargs += '-Uninstall' }
+  if ($Purge)          { $fargs += '-Purge' }
+  $env:ZA_ELEVATED = '1'
+  try { Start-Process powershell -Verb RunAs -ArgumentList $fargs -Wait } catch { Die "Elevation was cancelled or failed: $($_.Exception.Message)" }
+  Ok 'Elevated installer finished. See the elevated window for details.'
+  return
+}
 
 # --- resolve Root (never assume C:) ---
 if (-not $Root) { $Root = Join-Path $env:SystemDrive 'zapret' }
